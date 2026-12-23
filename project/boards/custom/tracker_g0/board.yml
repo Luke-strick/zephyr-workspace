@@ -1,0 +1,6 @@
+board:
+  name: tracker_g0
+  full_name: Custom GPS Compass (STM32G0B1)
+  vendor: custom
+  socs:
+    - name: stm32g0b1xx

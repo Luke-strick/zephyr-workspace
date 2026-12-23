@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_TRACKER_G0
+
+# The power latch is asserted right after GPIO, ahead of slow device init
+config REGULATOR_FIXED_INIT_PRIORITY
+	default 41
+
+endif # BOARD_TRACKER_G0

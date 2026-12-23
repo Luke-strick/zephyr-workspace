@@ -1,0 +1,7 @@
+config QMC5883P
+	bool "QMC5883P magnetometer"
+	default y
+	depends on SENSOR && DT_HAS_QST_QMC5883P_ENABLED
+	select I2C
+	help
+	  Polled driver for the QST QMC5883P 3-axis magnetometer.

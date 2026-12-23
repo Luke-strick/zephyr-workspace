@@ -1,0 +1,19 @@
+identifier: tracker_g0
+name: Custom GPS Compass (STM32G0B1)
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - gpio
+  - i2c
+  - spi
+  - usart
+  - adc
+  - usb_device
+  - watchdog
+  - nvs
+ram: 144
+flash: 512
+vendor: custom

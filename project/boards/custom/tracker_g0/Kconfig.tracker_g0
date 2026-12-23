@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_TRACKER_G0
+	select SOC_STM32G0B1XX

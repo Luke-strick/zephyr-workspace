@@ -27,6 +27,12 @@ config DISPLAY_UI_PORTRAIT
 	  When enabled the virtual canvas is rotated so that FB_W becomes
 	  the tall axis. Useful for landscape-wired displays mounted upright.
 
+config DISPLAY_UI_MSB_FIRST
+	bool "Most significant bit is the leftmost pixel"
+	help
+	  Bit order within each framebuffer byte. When disabled, the least
+	  significant bit is the leftmost pixel.
+
 config DISPLAY_UI_ROWS
 	int "Number of digit rows"
 	default 3

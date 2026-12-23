@@ -1,6 +1,6 @@
 config NAV
 	bool "Nav sailing algorithm library"
-	select FPU
+	select FPU if CPU_HAS_FPU
 	help
 	  Sailing navigation algorithms: drift angle, tack/gybe detection
 	  (based on true wind direction), and VMG differential.

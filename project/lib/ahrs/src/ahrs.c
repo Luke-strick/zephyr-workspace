@@ -19,8 +19,10 @@
 static const struct device *imu_dev;
 static const struct device *mag_dev;
 
+#ifdef CONFIG_AHRS_GYRO
 /* Gyro bias in rad/s */
 static float gyro_bias[3];
+#endif
 
 /* Mag calibration */
 static float hard_iron[3];
@@ -55,26 +57,37 @@ static void mat3_apply(const float m[3][3],
 static int read_imu(float *ax, float *ay, float *az,
 		    float *gx, float *gy, float *gz)
 {
-	struct sensor_value a[3], g[3];
+	struct sensor_value a[3];
 
-	if (sensor_sample_fetch_chan(imu_dev, SENSOR_CHAN_ACCEL_XYZ) ||
-	    sensor_sample_fetch_chan(imu_dev, SENSOR_CHAN_GYRO_XYZ)) {
+	if (sensor_sample_fetch_chan(imu_dev, SENSOR_CHAN_ACCEL_XYZ)) {
 		return -EIO;
 	}
 
 	sensor_channel_get(imu_dev, SENSOR_CHAN_ACCEL_X, &a[0]);
 	sensor_channel_get(imu_dev, SENSOR_CHAN_ACCEL_Y, &a[1]);
 	sensor_channel_get(imu_dev, SENSOR_CHAN_ACCEL_Z, &a[2]);
-	sensor_channel_get(imu_dev, SENSOR_CHAN_GYRO_X,  &g[0]);
-	sensor_channel_get(imu_dev, SENSOR_CHAN_GYRO_Y,  &g[1]);
-	sensor_channel_get(imu_dev, SENSOR_CHAN_GYRO_Z,  &g[2]);
 
 	*ax = sensor_val_to_float(&a[0]);
 	*ay = sensor_val_to_float(&a[1]);
 	*az = sensor_val_to_float(&a[2]);
+
+#ifdef CONFIG_AHRS_GYRO
+	struct sensor_value g[3];
+
+	if (sensor_sample_fetch_chan(imu_dev, SENSOR_CHAN_GYRO_XYZ)) {
+		return -EIO;
+	}
+
+	sensor_channel_get(imu_dev, SENSOR_CHAN_GYRO_X,  &g[0]);
+	sensor_channel_get(imu_dev, SENSOR_CHAN_GYRO_Y,  &g[1]);
+	sensor_channel_get(imu_dev, SENSOR_CHAN_GYRO_Z,  &g[2]);
+
 	*gx = sensor_val_to_float(&g[0]);
 	*gy = sensor_val_to_float(&g[1]);
 	*gz = sensor_val_to_float(&g[2]);
+#else
+	*gx = *gy = *gz = 0.0f;
+#endif
 
 	return 0;
 }
@@ -116,8 +129,10 @@ int ahrs_init(const struct device *imu, const struct device *mag)
 
 	sensor_attr_set(imu_dev, SENSOR_CHAN_ACCEL_XYZ,
 			SENSOR_ATTR_SAMPLING_FREQUENCY, &odr);
+#ifdef CONFIG_AHRS_GYRO
 	sensor_attr_set(imu_dev, SENSOR_CHAN_GYRO_XYZ,
 			SENSOR_ATTR_SAMPLING_FREQUENCY, &odr);
+#endif
 
 	/* Seed roll/pitch from the first accel reading.
 	 * IMU: X=up, Y=right, Z=toward (bow).  Nav frame: X=fwd, Y=right, Z=up. */
@@ -131,12 +146,14 @@ int ahrs_init(const struct device *imu, const struct device *mag)
 	return 0;
 }
 
+#ifdef CONFIG_AHRS_GYRO
 void ahrs_set_gyro_bias(float x_mdps, float y_mdps, float z_mdps)
 {
 	gyro_bias[0] = x_mdps * D2R / 1000.0f;
 	gyro_bias[1] = y_mdps * D2R / 1000.0f;
 	gyro_bias[2] = z_mdps * D2R / 1000.0f;
 }
+#endif
 
 void ahrs_set_mag_calibration(const float hi[3], const float si[3][3])
 {
@@ -409,6 +426,7 @@ void ahrs_cal_commit(void)
 	ahrs_set_mag_calibration(q.hard_iron, q.soft_iron);
 }
 
+#ifdef CONFIG_AHRS_GYRO
 /* ── IMU static calibration ─────────────────────────────────────────────── */
 
 static double   imu_cal_sum[6];   /* ax, ay, az, gx, gy, gz accumulator */
@@ -463,3 +481,4 @@ void ahrs_imu_cal_commit(float *gyro_x_mdps, float *gyro_y_mdps, float *gyro_z_m
 	if (gyro_y_mdps) { *gyro_y_mdps = gy_mdps; }
 	if (gyro_z_mdps) { *gyro_z_mdps = gz_mdps; }
 }
+#endif /* CONFIG_AHRS_GYRO */

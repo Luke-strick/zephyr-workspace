@@ -1,0 +1,6 @@
+name: qmc5883p
+build:
+  cmake: .
+  kconfig: Kconfig
+  settings:
+    dts_root: .

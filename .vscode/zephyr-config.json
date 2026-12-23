@@ -66,6 +66,11 @@
             "description": "Application"
         },
         {
+            "name": "Application G0",
+            "path": "project/application_g0",
+            "description": "Application for Tracker G0"
+        },
+        {
             "name": "Test Sleep",
             "path": "project/samples/sleep_test",
             "description": "Testing Sleep mode current"
@@ -97,6 +102,14 @@
             "openocd_cfg": ".vscode/openocd/tracker.cfg",
             "gdb_target": "stm32u5x",
             "svd_file": ".vscode/svd/STM32U575.svd",
+            "board_root": "project"
+        },
+        {
+            "id": "tracker_g0/stm32g0b1xx",
+            "name": "Tracker G0 (STM32G0B1RET6)",
+            "openocd_cfg": ".vscode/openocd/tracker_g0.cfg",
+            "gdb_target": "stm32g0x",
+            "svd_file": "",
             "board_root": "project"
         }
     ]

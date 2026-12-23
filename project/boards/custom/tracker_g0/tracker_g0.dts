@@ -1,0 +1,286 @@
+/*
+ * Custom GPS Compass Board
+ * MCU: STM32G0B1RET6
+ *
+ * All rails are always on. LDO_HOLD latches the 3V3 regulator.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+#include <st/g0/stm32g0b1Xe.dtsi>
+#include <st/g0/stm32g0b1r(b-c-e)tx-pinctrl.dtsi>
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/i2c/i2c.h>
+#include <zephyr/dt-bindings/lora/sx126x.h>
+#include <zephyr/dt-bindings/mipi_dbi/mipi_dbi.h>
+
+/ {
+	model = "Custom GPS Compass (STM32G0B1RET6)";
+	compatible = "custom,tracker-g0";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &code_partition;
+		zephyr,display = &st7306;
+	};
+
+	aliases {
+		sw0 = &button1;
+		sw1 = &button2;
+		sw2 = &button3;
+		watchdog0 = &iwdg;
+		lora0 = &lora;
+		accel0 = &lis2dh12;
+		mag0 = &qmc5883p;
+	};
+
+	zephyr,user {
+		/* Charger status, open drain */
+		charge-gpios = <&gpioc 4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		pps-gpios = <&gpioa 0 GPIO_ACTIVE_HIGH>;
+	};
+
+	ldo_hold: ldo-hold {
+		compatible = "regulator-fixed";
+		regulator-name = "ldo-hold";
+		enable-gpios = <&gpioc 1 GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+	};
+
+	vbat_sense: vbat-sense {
+		compatible = "voltage-divider";
+		io-channels = <&adc1 1>;
+		output-ohms = <100000>;
+		full-ohms = <200000>;
+	};
+
+	gpio_keys {
+		compatible = "gpio-keys";
+
+		button1: button1 {
+			label = "Button 1";
+			gpios = <&gpiod 6 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+
+		button2: button2 {
+			label = "Button 2";
+			gpios = <&gpiob 3 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_1>;
+		};
+
+		button3: button3 {
+			label = "Button 3";
+			gpios = <&gpiod 5 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_2>;
+		};
+	};
+
+	/* Shares an EXTI line with button2, so it is polled */
+	power_keys {
+		compatible = "gpio-keys";
+		polling-mode;
+
+		pwr_btn: pwr-btn {
+			label = "Power button";
+			gpios = <&gpioc 3 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_POWER>;
+		};
+	};
+
+	mipi_dbi {
+		compatible = "zephyr,mipi-dbi-spi";
+		spi-dev = <&spi1>;
+		dc-gpios = <&gpiob 1 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpiob 2 GPIO_ACTIVE_LOW>;
+		write-only;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		/* YDP420H001-V3. Panel settings are PROVISIONAL: no vendor data. */
+		st7306: st7306@1 {
+			compatible = "sitronix,st7306";
+			reg = <1>;
+			mipi-max-frequency = <DT_FREQ_M(10)>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			width = <312>;
+			height = <320>;
+			start-line = <0>;
+			start-column = <216>;
+			nvm-load = [17 02];
+			gate-voltages = [11 04];
+			vsh = [41 41 41 41];
+			vsl = [19 19 19 19];
+			vshn = [41 41 41 41];
+			vsln = [19 19 19 19];
+			osc-settings = <0x80>;
+			framerate = <0x05>;
+			multiplex-ratio = <80>;
+			source-voltage = <0x0>;
+			remap-value = <0x4>;
+			panel-settings = <0x29>;
+		};
+	};
+};
+
+/* ========================================================
+ * Clock tree — HSI16 → PLL → SYSCLK, HSI48 → USB
+ * ======================================================== */
+
+&clk_hsi {
+	status = "okay";
+};
+
+&clk_hsi48 {
+	status = "okay";
+	crs-usb-sof;
+};
+
+&clk_lsi {
+	status = "okay";
+};
+
+&pll {
+	div-m = <1>;
+	mul-n = <8>;
+	div-p = <2>;
+	div-q = <2>;
+	div-r = <2>;
+	clocks = <&clk_hsi>;
+	status = "okay";
+};
+
+&rcc {
+	clocks = <&pll>;
+	clock-frequency = <DT_FREQ_M(64)>;
+	ahb-prescaler = <1>;
+	apb1-prescaler = <1>;
+};
+
+/* ========================================================
+ * Flash partitions
+ * ======================================================== */
+
+&flash0 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		code_partition: partition@0 {
+			label = "code";
+			reg = <0x00000000 DT_SIZE_K(480)>;
+		};
+
+		storage_partition: partition@78000 {
+			label = "storage";
+			reg = <0x00078000 DT_SIZE_K(32)>;
+		};
+	};
+};
+
+/* ========================================================
+ * Peripherals
+ * ======================================================== */
+
+/* USART2 — GPS ATGM336H */
+&usart2 {
+	pinctrl-0 = <&usart2_tx_pa2 &usart2_rx_pa3>;
+	pinctrl-names = "default";
+	current-speed = <9600>;
+	status = "okay";
+
+	gnss: gnss-nmea-generic {
+		compatible = "gnss-nmea-generic";
+	};
+};
+
+zephyr_udc0: &usb {
+	pinctrl-0 = <&usb_dm_pa11 &usb_dp_pa12>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* ADC1 — battery voltage */
+&adc1 {
+	pinctrl-0 = <&adc1_in1_pa1>;
+	pinctrl-names = "default";
+	st,adc-clock-source = "SYNC";
+	st,adc-prescaler = <4>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	channel@1 {
+		reg = <1>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		/* Long sampling for the high impedance divider */
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_TICKS, 161)>;
+		zephyr,resolution = <12>;
+	};
+};
+
+/* SPI1 — W25Q128 flash and LCD */
+&spi1 {
+	pinctrl-0 = <&spi1_sck_pa5 &spi1_miso_pa6 &spi1_mosi_pa7>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpioa 4 GPIO_ACTIVE_LOW>, <&gpiob 0 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	w25q128: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(16)>;
+		jedec-id = [ef 40 18];
+		size = <DT_SIZE_M(128)>;
+	};
+};
+
+/* SPI2 — LoRa E22-900M22S (SX1262), TXEN wired to DIO2 */
+&spi2 {
+	pinctrl-0 = <&spi2_sck_pb13 &spi2_miso_pb14 &spi2_mosi_pb15>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpiob 12 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	lora: sx1262@0 {
+		compatible = "semtech,sx1262";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(8)>;
+		reset-gpios = <&gpioc 6 GPIO_ACTIVE_LOW>;
+		busy-gpios = <&gpioc 7 GPIO_ACTIVE_HIGH>;
+		dio1-gpios = <&gpioa 8 GPIO_ACTIVE_HIGH>;
+		rx-enable-gpios = <&gpiod 8 GPIO_ACTIVE_HIGH>;
+		dio2-tx-enable;
+		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
+		tcxo-power-startup-delay-ms = <5>;
+	};
+};
+
+/* I2C1 — QMC5883P magnetometer, LIS2DH12 accelerometer */
+&i2c1 {
+	pinctrl-0 = <&i2c1_scl_pb8 &i2c1_sda_pb9>;
+	pinctrl-names = "default";
+	clock-frequency = <I2C_BITRATE_FAST>;
+	status = "okay";
+
+	lis2dh12: lis2dh12@18 {
+		compatible = "st,lis2dh12", "st,lis2dh";
+		reg = <0x18>;
+		irq-gpios = <&gpioc 2 GPIO_ACTIVE_HIGH>;
+	};
+
+	qmc5883p: qmc5883p@2c {
+		compatible = "qst,qmc5883p";
+		reg = <0x2c>;
+	};
+};
+
+&iwdg {
+	status = "okay";
+};

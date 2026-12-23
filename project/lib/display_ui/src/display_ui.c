@@ -86,11 +86,22 @@ void display_ui_flush(void)
 	display_write(display_dev, 0, 0, &d, fb);
 }
 
-/* Set one pixel to black (bit = 0, LSB-first) */
+/* Bit of pixel x, and the masks covering x to either end of its byte */
+#if CONFIG_DISPLAY_UI_MSB_FIRST
+#define PIXEL_BIT(x)  (0x80 >> ((x) & 7))
+#define MASK_FROM(x)  (0xFF >> ((x) & 7))
+#define MASK_UPTO(x)  (0xFF << (7 - ((x) & 7)))
+#else
+#define PIXEL_BIT(x)  BIT((x) & 7)
+#define MASK_FROM(x)  (0xFF << ((x) & 7))
+#define MASK_UPTO(x)  (0xFF >> (7 - ((x) & 7)))
+#endif
+
+/* Set one pixel to black (bit = 0) */
 static inline void fb_set(int x, int y)
 {
 	if ((unsigned)x < FB_W && (unsigned)y < FB_H) {
-		fb[y * FB_STRIDE + x / 8] &= ~BIT(x & 7);
+		fb[y * FB_STRIDE + x / 8] &= ~PIXEL_BIT(x);
 	}
 }
 
@@ -116,10 +127,10 @@ static void fb_invert_region(int x0, int y0, int x1, int y1)
 			uint8_t mask = 0xFF;
 
 			if (b == bx0) {
-				mask &= 0xFF << (x0 & 7);
+				mask &= MASK_FROM(x0);
 			}
 			if (b == bx1) {
-				mask &= 0xFF >> (7 - (x1 & 7));
+				mask &= MASK_UPTO(x1);
 			}
 			row[b] ^= mask;
 		}

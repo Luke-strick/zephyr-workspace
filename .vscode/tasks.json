@@ -142,6 +142,7 @@
             "description": "Board",
             "options": [
                 "tracker/stm32u575xx",
+                "tracker_g0/stm32g0b1xx",
                 "nucleo_u575zi_q/stm32u575xx",
                 "nucleo_l432kc/stm32l432xx"
             ],
@@ -153,6 +154,7 @@
             "description": "Application",
             "options": [
                 "project/application",
+                "project/application_g0",
                 "project/samples/gps",
                 "project/samples/compass",
                 "project/samples/lora",

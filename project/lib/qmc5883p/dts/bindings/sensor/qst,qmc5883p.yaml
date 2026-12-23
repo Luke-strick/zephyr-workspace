@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: QST QMC5883P 3-axis magnetometer
+
+compatible: "qst,qmc5883p"
+
+include: [sensor-device.yaml, i2c-device.yaml]

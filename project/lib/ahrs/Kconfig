@@ -1,13 +1,20 @@
 config AHRS
 	bool "AHRS library (tilt-compensated compass)"
 	depends on SENSOR
-	select FPU
+	select FPU if CPU_HAS_FPU
 	help
 	  Attitude and Heading Reference System combining an LSM6DSO
 	  accel/gyro with a LIS3MDL magnetometer. Provides roll, pitch,
 	  and tilt-compensated magnetic heading via a complementary filter.
 
 if AHRS
+
+config AHRS_GYRO
+	bool "IMU has a gyroscope"
+	default y
+	help
+	  Configure, read and calibrate the IMU gyroscope. Disable for an
+	  accelerometer-only IMU.
 
 config AHRS_ALPHA_X1000
 	int "Complementary filter alpha (× 1000)"
