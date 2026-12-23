@@ -67,6 +67,7 @@ static int h_set(const char *key, size_t len, settings_read_cb read_cb, void *cb
 	LOAD("wind/twd",         true_wind_dir_deg)
 	LOAD("cal/hard_iron",    hard_iron)
 	LOAD("cal/soft_iron",    soft_iron)
+	LOAD("cal/accel_off",    accel_offset)
 
 #undef LOAD
 	return -ENOENT;
@@ -90,6 +91,7 @@ static int h_export(int (*export_fn)(const char *name, const void *val, size_t l
 	SAVE("wind/twd",        true_wind_dir_deg);
 	SAVE("cal/hard_iron",   hard_iron);
 	SAVE("cal/soft_iron",   soft_iron);
+	SAVE("cal/accel_off",   accel_offset);
 
 #undef SAVE
 	return 0;
@@ -175,3 +177,7 @@ void config_set_ahrs_mag_cal(const float hard[3], const float soft[3][3])
 	}
 }
 
+void config_set_ahrs_accel_offset(const float off[3])
+{
+	memcpy(cfg.accel_offset, off, sizeof(cfg.accel_offset));
+}

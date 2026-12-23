@@ -85,6 +85,7 @@ struct app_config {
 	/* AHRS calibration */
 	float hard_iron[3];
 	float soft_iron[3][3];
+	float accel_offset[3];
 };
 
 /* ── Public API ──────────────────────────────────────────────────────────── */
@@ -116,5 +117,6 @@ void config_set_lora_tx_rate(uint8_t hz);
 void config_set_lora_frequency(uint32_t freq_hz);
 void config_set_true_wind_dir(float deg);
 void config_set_ahrs_mag_cal(const float hard[3], const float soft[3][3]);
+void config_set_ahrs_accel_offset(const float off[3]);
 
 #endif /* CONFIG_H */

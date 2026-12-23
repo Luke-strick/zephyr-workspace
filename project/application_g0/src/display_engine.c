@@ -100,6 +100,7 @@ static const display_ui_menu_t *current_menu;
 
 static bool in_cal;
 static int  cal_view;    /* 0=GAP, 1=FIT, 2=N — cycled by scroll in cal mode */
+static bool in_level_cal;
 static int  edit_slot;   /* box slot currently being edited via the menu */
 
 /* ── Menu callbacks ──────────────────────────────────────────────────────── */
@@ -149,6 +150,36 @@ static void act_mag_cal(void)
 	in_cal   = true;
 	in_menu  = false;
 	LOG_INF("Mag calibration started — rotate device");
+}
+
+#define LEVEL_CAL_N_TARGET  50
+
+static void act_level_cal(void)
+{
+	ahrs_level_cal_start();
+	data_engine_set_level_calibrating(true);
+	in_level_cal = true;
+	in_menu      = false;
+	LOG_INF("Level calibration started — keep device level and still");
+}
+
+static void level_cal_finish(bool keep)
+{
+	float off[3];
+
+	data_engine_set_level_calibrating(false);
+	in_level_cal = false;
+
+	if (!keep) {
+		LOG_INF("Level cal cancelled");
+	} else if (ahrs_level_cal_commit(off) == 0) {
+		config_set_ahrs_accel_offset(off);
+		config_save();
+		LOG_INF("Level cal saved: offset=[%.3f,%.3f,%.3f] m/s^2",
+			(double)off[0], (double)off[1], (double)off[2]);
+	} else {
+		LOG_WRN("Level cal rejected: device is not level");
+	}
 }
 
 /* Box source selection — persists the chosen source for edit_slot, exits menu */
@@ -203,6 +234,7 @@ static void act_tx5(void) { config_set_lora_tx_rate(5); }
 static const display_ui_menu_item_t items_settings[] = {
 	DISPLAY_UI_ACTION_ITEM ("SET WIND",  act_set_wind),
 	DISPLAY_UI_ACTION_ITEM ("MAG CAL",   act_mag_cal),
+	DISPLAY_UI_ACTION_ITEM ("LEVEL CAL", act_level_cal),
 	DISPLAY_UI_SUBMENU_ITEM("BOXES",     go_boxes),
 	DISPLAY_UI_SUBMENU_ITEM("TIMER",     go_timer),
 	DISPLAY_UI_SUBMENU_ITEM("LORA",      go_lora),
@@ -402,6 +434,14 @@ static void render_cal_screen(void)
 	display_ui_flush();
 }
 
+static void render_level_cal_screen(void)
+{
+	display_ui_clear();
+	display_ui_draw_row(0, (int)ahrs_level_cal_get_count(),
+			    DISPLAY_UI_POSTFIX_NONE, "LVL");
+	display_ui_flush();
+}
+
 static void cal_finish(bool keep)
 {
 	data_engine_set_calibrating(false);
@@ -452,6 +492,7 @@ static void display_thread(void *p1, void *p2, void *p3)
 	current_menu  = &menu_settings;
 	menu_selected = 0;
 	cal_view      = 0;
+	in_level_cal  = false;
 	timer_reset();
 
 	LOG_INF("Display engine started");
@@ -483,6 +524,24 @@ static void display_thread(void *p1, void *p2, void *p3)
 			/* sw1: accept calibration, save */
 			if (select && !prev_select) {
 				cal_finish(true);
+			}
+
+			goto buttons_done;
+		}
+
+		/* ── Level calibration mode buttons ─────────────────────── */
+		if (in_level_cal) {
+			/* Long-press sw0: cancel */
+			if (scroll && !prev_scroll) {
+				scroll_press_start = k_uptime_get();
+				scroll_long_fired  = false;
+			}
+			if (scroll && !scroll_long_fired &&
+			    (k_uptime_get() - scroll_press_start) >= LONG_PRESS_MS) {
+				scroll_long_fired = true;
+				level_cal_finish(false);
+			} else if (ahrs_level_cal_get_count() >= LEVEL_CAL_N_TARGET) {
+				level_cal_finish(true);
 			}
 
 			goto buttons_done;
@@ -553,6 +612,8 @@ buttons_done:
 			last_render_ms = now;
 			if (in_cal) {
 				render_cal_screen();
+			} else if (in_level_cal) {
+				render_level_cal_screen();
 			} else if (in_menu) {
 				display_ui_draw_menu(current_menu, menu_selected);
 				display_ui_flush();

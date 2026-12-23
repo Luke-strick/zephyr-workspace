@@ -75,6 +75,37 @@ void ahrs_set_mag_calibration(const float hard_iron[3],
 			      const float soft_iron[3][3]);
 
 /**
+ * Set the accelerometer zero-g offset, subtracted from every reading used
+ * for attitude.
+ *
+ * @param off  3-element offset vector in m/s^2, sensor axes.
+ */
+void ahrs_set_accel_offset(const float off[3]);
+
+/* ── Level calibration ─────────────────────────────────────────────────── */
+
+/** Start (or restart) a level calibration. Keep the device still and level. */
+void ahrs_level_cal_start(void);
+
+/**
+ * Read the accelerometer and accumulate one raw sample.
+ * @return 0 on success, -EIO on sensor failure.
+ */
+int ahrs_level_cal_collect(void);
+
+/** Return the number of samples collected so far. */
+uint32_t ahrs_level_cal_get_count(void);
+
+/**
+ * Compute the offset from the collected samples and apply it.
+ *
+ * @param[out] off  Filled with the applied offset in m/s^2.
+ * @return 0 on success, -ENODATA without samples, -EINVAL if the implied
+ *         tilt is too large. On failure nothing changes.
+ */
+int ahrs_level_cal_commit(float off[3]);
+
+/**
  * Read sensors and advance the complementary filter by one step.
  *
  * Call this at CONFIG_AHRS_DT_MS intervals.

@@ -32,6 +32,15 @@ config AHRS_DT_MS
 	  Expected time between ahrs_update() calls.  Should match the
 	  rate at which the application calls the function (default 20 Hz).
 
+config AHRS_FILTER_TAU_MS
+	int "Low-pass time constant in milliseconds"
+	default 0
+	range 0 10000
+	help
+	  Time constant of a single-pole low-pass applied alike to the
+	  accelerometer and the calibrated magnetometer vectors, so that the
+	  two stay time-aligned. Zero disables the filter.
+
 config AHRS_GYRO_DEADBAND_MRAD
 	int "Gyro deadband in milli-radians per second"
 	default 1

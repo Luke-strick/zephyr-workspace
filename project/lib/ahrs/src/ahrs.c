@@ -5,6 +5,7 @@
  */
 
 #include <ahrs.h>
+#include <zephyr/kernel.h>
 #include <zephyr/drivers/sensor.h>
 #include <math.h>
 #include <string.h>
@@ -12,6 +13,11 @@
 #define M_PI_F  3.14159265f
 #define D2R     (M_PI_F / 180.0f)
 #define R2D     (180.0f / M_PI_F)
+
+#define GRAVITY_MS2  ((float)SENSOR_G / 1000000.0f)
+
+/* Largest tilt that level calibration accepts */
+#define LEVEL_CAL_MAX_TILT_DEG  10.0f
 
 
 /* ── State ───────────────────────────────────────────────────────────────── */
@@ -33,10 +39,20 @@ static float soft_iron[3][3] = {
 };
 
 
+/* Accelerometer zero-g offset in m/s^2 */
+static float accel_offset[3];
+
 /* Filter state */
 static float roll;
 static float pitch;
 static float heading;
+
+#if CONFIG_AHRS_FILTER_TAU_MS > 0
+static float   filt_acc[3];
+static float   filt_mag[3];
+static int64_t filt_time_ms;
+static bool    filt_seeded;
+#endif
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 
@@ -54,12 +70,51 @@ static void mat3_apply(const float m[3][3],
 	*oz = m[2][0]*ix + m[2][1]*iy + m[2][2]*iz;
 }
 
-static int read_imu(float *ax, float *ay, float *az,
-		    float *gx, float *gy, float *gz)
+/* Discard the filter history, so the next sample is taken as is */
+static void filter_reset(void)
+{
+#if CONFIG_AHRS_FILTER_TAU_MS > 0
+	filt_seeded = false;
+#endif
+}
+
+#if CONFIG_AHRS_FILTER_TAU_MS > 0
+static void low_pass(float acc[3], float mag[3])
+{
+	int64_t now = k_uptime_get();
+	float k = 1.0f;
+
+	if (filt_seeded) {
+		float dt = (float)(now - filt_time_ms);
+
+		k = dt / ((float)CONFIG_AHRS_FILTER_TAU_MS + dt);
+	}
+
+	for (int i = 0; i < 3; i++) {
+		filt_acc[i] += k * (acc[i] - filt_acc[i]);
+		filt_mag[i] += k * (mag[i] - filt_mag[i]);
+		acc[i] = filt_acc[i];
+		mag[i] = filt_mag[i];
+	}
+
+	filt_time_ms = now;
+	filt_seeded = true;
+}
+#endif
+
+/* All axes zero means the sensor has not produced a sample yet */
+static inline bool no_sample(float x, float y, float z)
+{
+	return x == 0.0f && y == 0.0f && z == 0.0f;
+}
+
+static int read_accel(float *ax, float *ay, float *az)
 {
 	struct sensor_value a[3];
+	int ret = sensor_sample_fetch_chan(imu_dev, SENSOR_CHAN_ACCEL_XYZ);
 
-	if (sensor_sample_fetch_chan(imu_dev, SENSOR_CHAN_ACCEL_XYZ)) {
+	/* -ENODATA: nothing new since the last read, the sample is still valid */
+	if (ret && ret != -ENODATA) {
 		return -EIO;
 	}
 
@@ -70,6 +125,27 @@ static int read_imu(float *ax, float *ay, float *az,
 	*ax = sensor_val_to_float(&a[0]);
 	*ay = sensor_val_to_float(&a[1]);
 	*az = sensor_val_to_float(&a[2]);
+
+	return 0;
+}
+
+static int read_imu(float *ax, float *ay, float *az,
+		    float *gx, float *gy, float *gz)
+{
+	if (read_accel(ax, ay, az)) {
+		return -EIO;
+	}
+
+#if CONFIG_AHRS_FILTER_TAU_MS > 0
+	/* An empty sample must not seed the filter */
+	if (no_sample(*ax, *ay, *az)) {
+		return -EIO;
+	}
+#endif
+
+	*ax -= accel_offset[0];
+	*ay -= accel_offset[1];
+	*az -= accel_offset[2];
 
 #ifdef CONFIG_AHRS_GYRO
 	struct sensor_value g[3];
@@ -122,6 +198,7 @@ int ahrs_init(const struct device *imu, const struct device *mag)
 
 	imu_dev = imu;
 	mag_dev = mag;
+	filter_reset();
 
 	/* Set sensor ODR to match the configured sample period */
 	int odr_hz = 1000 / CONFIG_AHRS_DT_MS;
@@ -159,6 +236,13 @@ void ahrs_set_mag_calibration(const float hi[3], const float si[3][3])
 {
 	memcpy(hard_iron, hi, sizeof(hard_iron));
 	memcpy(soft_iron, si, sizeof(soft_iron));
+	filter_reset();
+}
+
+void ahrs_set_accel_offset(const float off[3])
+{
+	memcpy(accel_offset, off, sizeof(accel_offset));
+	filter_reset();
 }
 
 int ahrs_update(void)
@@ -172,15 +256,6 @@ int ahrs_update(void)
 
 	ARG_UNUSED(gx); ARG_UNUSED(gy); ARG_UNUSED(gz);
 
-	/* ── Attitude ────────────────────────────────────────────────────────
-	 * IMU physical axes: X=up, Y=right, Z=toward (bow).
-	 * Nav frame used internally: X=fwd(bow), Y=right, Z=up.
-	 *   nav_Y = imu_Y,  nav_Z = imu_X
-	 * roll > 0 = starboard (right) side down.
-	 * pitch negative = bow up (convention matches heading formula below). */
-	roll  = atan2f(ay, ax);
-	pitch = atan2f(-az, sqrtf(ay*ay + ax*ax));
-
 	/* ── Tilt-compensated heading ────────────────────────────────────────
 	 * MAG physical axes: X=down, Y=left, Z=toward (bow).
 	 * Map corrected mag to nav frame: X_nav=fwd=mag_Z, Y_nav=right=-mag_Y,
@@ -192,6 +267,24 @@ int ahrs_update(void)
 	float cx, cy, cz;
 
 	mat3_apply(soft_iron, mx, my, mz, &cx, &cy, &cz);
+
+#if CONFIG_AHRS_FILTER_TAU_MS > 0
+	float acc[3] = { ax, ay, az };
+	float mag[3] = { cx, cy, cz };
+
+	low_pass(acc, mag);
+	ax = acc[0]; ay = acc[1]; az = acc[2];
+	cx = mag[0]; cy = mag[1]; cz = mag[2];
+#endif
+
+	/* ── Attitude ────────────────────────────────────────────────────────
+	 * IMU physical axes: X=up, Y=right, Z=toward (bow).
+	 * Nav frame used internally: X=fwd(bow), Y=right, Z=up.
+	 *   nav_Y = imu_Y,  nav_Z = imu_X
+	 * roll > 0 = starboard (right) side down.
+	 * pitch negative = bow up (convention matches heading formula below). */
+	roll  = atan2f(ay, ax);
+	pitch = atan2f(-az, sqrtf(ay*ay + ax*ax));
 
 	/* Corrected mag in nav frame (X=fwd, Y=right, Z=up).
 	 * LIS3MDL physical axes: X=down, Y=right, Z=toward stern. */
@@ -424,6 +517,60 @@ void ahrs_cal_commit(void)
 
 	ahrs_cal_get_quality(&q);
 	ahrs_set_mag_calibration(q.hard_iron, q.soft_iron);
+}
+
+/* ── Level calibration ──────────────────────────────────────────────────── */
+
+static float    level_sum[3];
+static uint32_t level_count;
+
+void ahrs_level_cal_start(void)
+{
+	level_count = 0;
+	memset(level_sum, 0, sizeof(level_sum));
+}
+
+int ahrs_level_cal_collect(void)
+{
+	float a[3];
+
+	if (read_accel(&a[0], &a[1], &a[2]) || no_sample(a[0], a[1], a[2])) {
+		return -EIO;
+	}
+
+	for (int i = 0; i < 3; i++) {
+		level_sum[i] += a[i];
+	}
+	level_count++;
+	return 0;
+}
+
+uint32_t ahrs_level_cal_get_count(void)
+{
+	return level_count;
+}
+
+int ahrs_level_cal_commit(float off[3])
+{
+	if (level_count == 0) {
+		return -ENODATA;
+	}
+
+	float n = (float)level_count;
+	float x = level_sum[0] / n;
+	float y = level_sum[1] / n;
+	float z = level_sum[2] / n;
+
+	/* Level reads +g on the accel X axis */
+	if (atan2f(sqrtf(y * y + z * z), x) > LEVEL_CAL_MAX_TILT_DEG * D2R) {
+		return -EINVAL;
+	}
+
+	off[0] = x - GRAVITY_MS2;
+	off[1] = y;
+	off[2] = z;
+	ahrs_set_accel_offset(off);
+	return 0;
 }
 
 #ifdef CONFIG_AHRS_GYRO

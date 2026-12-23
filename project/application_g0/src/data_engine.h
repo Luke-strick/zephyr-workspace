@@ -79,8 +79,8 @@ void data_engine_get_latest(struct data_sample *out);
 /**
  * Enable or disable magnetometer calibration collection.
  *
- * While enabled, the engine thread reads the raw magnetometer at
- * 10 Hz and feeds samples into the AHRS calibration buffer via
+ * While enabled, the engine thread periodically reads the raw magnetometer
+ * and feeds samples into the AHRS calibration buffer via
  * ahrs_cal_collect().  The normal AHRS filter continues running.
  *
  * Thread-safe; may be called from any thread.
@@ -89,5 +89,11 @@ void data_engine_set_calibrating(bool cal);
 
 /** Return true if calibration collection is active. */
 bool data_engine_is_calibrating(void);
+
+/**
+ * Enable or disable level calibration collection through
+ * ahrs_level_cal_collect(). Thread-safe.
+ */
+void data_engine_set_level_calibrating(bool cal);
 
 #endif /* DATA_ENGINE_H */

@@ -108,6 +108,7 @@ int main(void)
 	} else {
 		ahrs_set_mag_calibration(cfg->hard_iron,
 					 (const float (*)[3])cfg->soft_iron);
+		ahrs_set_accel_offset(cfg->accel_offset);
 	}
 
 	/* 4. Initialise nav library. */
